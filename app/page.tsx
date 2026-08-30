@@ -66,6 +66,8 @@ export default function VibeMatchApp() {
     'Metallurgical & Materials Engg (MME)',
     'Mathematics & Computing (MnC)',
     'Artificial Intelligence & Data Science (AI/DS)',
+    'Electrical Engineering (ICDT)',
+    'Digital Agricultural Engineering',
   ];
 
   const questions = [
