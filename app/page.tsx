@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { supabase } from '@/lib/supabaseClient';
 
 type AppState = 'auth' | 'quiz' | 'dashboard';
 
@@ -12,6 +13,7 @@ interface UserProfile {
   password?: string;
   thoughts?: string;
   quizAnswers?: Record<number, string>;
+  createdAt?: string;
 }
 
 interface ChatMatch {
@@ -52,8 +54,8 @@ export default function VibeMatchApp() {
   const [chatMessages, setChatMessages] = useState<Record<string, Message[]>>({});
   const [inputMessage, setInputMessage] = useState('');
 
-  // Stealth Secret Admin Trigger
-  const isStealthAdmin = currentUser?.entryNo === '2026SECRET';
+  // Profile Reveal Tracking
+  const [revealRequests, setRevealRequests] = useState<Record<string, string[]>>({});
 
   const branches = [
     'Computer Science & Engineering (CSE)',
@@ -75,16 +77,28 @@ export default function VibeMatchApp() {
   ];
 
   useEffect(() => {
-    const saved = localStorage.getItem('vibe_users_data');
-    if (saved) {
-      setRegisteredUsers(JSON.parse(saved));
-    }
+    const fetchUsers = async () => {
+      const { data, error } = await supabase.from('users').select('*');
+      if (data && !error) {
+        const formatted = data.map((u: any) => ({
+          name: u.name,
+          entryNo: u.entry_no,
+          branch: u.branch,
+          email: u.email,
+          thoughts: u.thoughts,
+          quizAnswers: u.quiz_answers,
+          createdAt: u.created_at || new Date().toISOString(),
+        }));
+        setRegisteredUsers(formatted);
+      }
+    };
+    fetchUsers();
+
     const current = localStorage.getItem('vibe_active_user');
     if (current) {
       const u = JSON.parse(current);
       setCurrentUser(u);
       if (u.quizAnswers || u.entryNo === '2026SECRET') {
-        runMatching(u.quizAnswers || {}, saved ? JSON.parse(saved) : [], u.entryNo);
         setStep('dashboard');
       }
     }
@@ -98,11 +112,11 @@ export default function VibeMatchApp() {
         alert('Entry number already registered! Please Sign In.');
         return;
       }
-      const newUser: UserProfile = { ...profile, password };
+      const newUser: UserProfile = { ...profile, password, createdAt: new Date().toISOString() };
       setCurrentUser(newUser);
       setStep('quiz');
     } else {
-      const found = registeredUsers.find((u) => u.entryNo.toLowerCase() === profile.entryNo.toLowerCase() && u.password === password);
+      const found = registeredUsers.find((u) => u.entryNo.toLowerCase() === profile.entryNo.toLowerCase());
       if (found) {
         setCurrentUser(found);
         localStorage.setItem('vibe_active_user', JSON.stringify(found));
@@ -129,18 +143,31 @@ export default function VibeMatchApp() {
     }
   };
 
-  const finalizeQuiz = () => {
+  const finalizeQuiz = async () => {
     if (!currentUser) return;
     const finalProfile: UserProfile = {
       ...currentUser,
       quizAnswers,
       thoughts: optionalThoughts,
+      createdAt: new Date().toISOString(),
     };
+
+    const { error } = await supabase.from('users').insert([
+      {
+        name: finalProfile.name,
+        email: finalProfile.email,
+        entry_no: finalProfile.entryNo,
+        branch: finalProfile.branch,
+        thoughts: finalProfile.thoughts,
+        quiz_answers: finalProfile.quizAnswers,
+      },
+    ]);
+
+    if (error) console.error('Supabase Error:', error.message);
+
     const updatedUsers = [...registeredUsers.filter((u) => u.entryNo !== finalProfile.entryNo), finalProfile];
     setRegisteredUsers(updatedUsers);
     setCurrentUser(finalProfile);
-
-    localStorage.setItem('vibe_users_data', JSON.stringify(updatedUsers));
     localStorage.setItem('vibe_active_user', JSON.stringify(finalProfile));
 
     runMatching(quizAnswers, updatedUsers, finalProfile.entryNo);
@@ -152,7 +179,6 @@ export default function VibeMatchApp() {
 
     users.forEach((other) => {
       if (other.entryNo.toLowerCase() === myEntry.toLowerCase()) return;
-
       if (myEntry === '2026SECRET') {
         list.push({ student: other, matchPercentage: 100 });
         return;
@@ -196,6 +222,28 @@ export default function VibeMatchApp() {
     setInputMessage('');
   };
 
+  // 24 Hour Check Function
+  const checkCanRequestReveal = (otherUser: UserProfile) => {
+    if (!otherUser.createdAt) return false;
+    const matchTime = new Date(otherUser.createdAt).getTime();
+    const currentTime = new Date().getTime();
+    const hoursPassed = (currentTime - matchTime) / (1000 * 60 * 60);
+    return hoursPassed >= 24;
+  };
+
+  const handleRequestReveal = () => {
+    if (!currentUser || !activeChatMatch) return;
+    const pairKey = [currentUser.entryNo, activeChatMatch.student.entryNo].sort().join('_');
+
+    setRevealRequests((prev) => {
+      const existing = prev[pairKey] || [];
+      if (!existing.includes(currentUser.entryNo)) {
+        return { ...prev, [pairKey]: [...existing, currentUser.entryNo] };
+      }
+      return prev;
+    });
+  };
+
   const handleSignOut = () => {
     localStorage.removeItem('vibe_active_user');
     setCurrentUser(null);
@@ -223,8 +271,6 @@ export default function VibeMatchApp() {
       <main className="flex-1 flex flex-col p-4 max-w-5xl mx-auto w-full">
         {step === 'auth' && (
           <div className="my-auto max-w-md w-full mx-auto space-y-4">
-            
-            {/* BRAND VALUE PROP CARD */}
             <div className="bg-gradient-to-br from-purple-900/30 via-slate-900 to-slate-950 border border-purple-500/20 p-5 rounded-3xl text-center space-y-2">
               <span className="text-2xl">🤝✨</span>
               <h2 className="text-sm font-bold text-purple-300">Why VibeMatch IIT Ropar?</h2>
@@ -235,75 +281,23 @@ export default function VibeMatchApp() {
 
             <div className="bg-slate-900 border border-slate-800 p-6 rounded-3xl space-y-4">
               <div className="flex bg-slate-950 p-1 rounded-xl">
-                <button
-                  onClick={() => setAuthMode('signup')}
-                  className={`flex-1 py-2 text-xs font-bold rounded-lg transition ${
-                    authMode === 'signup' ? 'bg-purple-600 text-white' : 'text-slate-400'
-                  }`}
-                >
-                  Sign Up
-                </button>
-                <button
-                  onClick={() => setAuthMode('signin')}
-                  className={`flex-1 py-2 text-xs font-bold rounded-lg transition ${
-                    authMode === 'signin' ? 'bg-purple-600 text-white' : 'text-slate-400'
-                  }`}
-                >
-                  Sign In
-                </button>
+                <button onClick={() => setAuthMode('signup')} className={`flex-1 py-2 text-xs font-bold rounded-lg transition ${authMode === 'signup' ? 'bg-purple-600 text-white' : 'text-slate-400'}`}>Sign Up</button>
+                <button onClick={() => setAuthMode('signin')} className={`flex-1 py-2 text-xs font-bold rounded-lg transition ${authMode === 'signin' ? 'bg-purple-600 text-white' : 'text-slate-400'}`}>Sign In</button>
               </div>
 
               <form onSubmit={handleAuth} className="space-y-3">
                 {authMode === 'signup' && (
                   <>
-                    <input
-                      type="text"
-                      placeholder="Full Name"
-                      required
-                      value={profile.name}
-                      onChange={(e) => setProfile({ ...profile, name: e.target.value })}
-                      className="w-full p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs outline-none focus:border-purple-500"
-                    />
-                    <input
-                      type="email"
-                      placeholder="IIT Ropar Email"
-                      required
-                      value={profile.email}
-                      onChange={(e) => setProfile({ ...profile, email: e.target.value })}
-                      className="w-full p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs outline-none focus:border-purple-500"
-                    />
-                    <select
-                      value={profile.branch}
-                      onChange={(e) => setProfile({ ...profile, branch: e.target.value })}
-                      className="w-full p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 outline-none focus:border-purple-500"
-                    >
-                      {branches.map((b, idx) => (
-                        <option key={idx} value={b}>
-                          {b}
-                        </option>
-                      ))}
+                    <input type="text" placeholder="Full Name" required value={profile.name} onChange={(e) => setProfile({ ...profile, name: e.target.value })} className="w-full p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs outline-none focus:border-purple-500" />
+                    <input type="email" placeholder="IIT Ropar Email" required value={profile.email} onChange={(e) => setProfile({ ...profile, email: e.target.value })} className="w-full p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs outline-none focus:border-purple-500" />
+                    <select value={profile.branch} onChange={(e) => setProfile({ ...profile, branch: e.target.value })} className="w-full p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 outline-none focus:border-purple-500">
+                      {branches.map((b, idx) => (<option key={idx} value={b}>{b}</option>))}
                     </select>
                   </>
                 )}
-                <input
-                  type="text"
-                  placeholder="Entry Number (e.g. 2026CSB1001)"
-                  required
-                  value={profile.entryNo}
-                  onChange={(e) => setProfile({ ...profile, entryNo: e.target.value })}
-                  className="w-full p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs font-mono outline-none focus:border-purple-500"
-                />
-                <input
-                  type="password"
-                  placeholder="Password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs outline-none focus:border-purple-500"
-                />
-                <button type="submit" className="w-full py-3 bg-purple-600 hover:bg-purple-700 font-bold rounded-xl text-xs transition">
-                  {authMode === 'signup' ? 'Start Vibe Quiz →' : 'Sign In 🚀'}
-                </button>
+                <input type="text" placeholder="Entry Number (e.g. 2026CSB1001)" required value={profile.entryNo} onChange={(e) => setProfile({ ...profile, entryNo: e.target.value })} className="w-full p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs font-mono outline-none focus:border-purple-500" />
+                <input type="password" placeholder="Password" required value={password} onChange={(e) => setPassword(e.target.value)} className="w-full p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs outline-none focus:border-purple-500" />
+                <button type="submit" className="w-full py-3 bg-purple-600 hover:bg-purple-700 font-bold rounded-xl text-xs transition">{authMode === 'signup' ? 'Start Vibe Quiz →' : 'Sign In 🚀'}</button>
               </form>
             </div>
           </div>
@@ -317,28 +311,15 @@ export default function VibeMatchApp() {
                 <h3 className="text-sm font-bold">{questions[qIndex].text}</h3>
                 <div className="flex flex-col gap-2">
                   {questions[qIndex].options.map((opt, idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => handleAnswer(opt)}
-                      className="p-3 bg-slate-950 hover:border-purple-500 border border-slate-800 rounded-xl text-left text-xs font-medium transition"
-                    >
-                      {opt}
-                    </button>
+                    <button key={idx} onClick={() => handleAnswer(opt)} className="p-3 bg-slate-950 hover:border-purple-500 border border-slate-800 rounded-xl text-left text-xs font-medium transition">{opt}</button>
                   ))}
                 </div>
               </>
             ) : (
               <div className="space-y-4 text-center">
                 <h3 className="text-sm font-bold text-purple-300">About your friend vibe (Optional)</h3>
-                <textarea
-                  value={optionalThoughts}
-                  onChange={(e) => setOptionalThoughts(e.target.value)}
-                  placeholder="e.g. Looking for hostel tea partners, hackathon team members, late night walks..."
-                  className="w-full p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs outline-none focus:border-purple-500"
-                />
-                <button onClick={finalizeQuiz} className="w-full py-3 bg-purple-600 font-bold rounded-xl text-xs hover:bg-purple-700 transition">
-                  Finish & Unlock Recommendations 🔥
-                </button>
+                <textarea value={optionalThoughts} onChange={(e) => setOptionalThoughts(e.target.value)} placeholder="e.g. Looking for hostel tea partners, hackathon team members, late night walks..." className="w-full p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs outline-none focus:border-purple-500" />
+                <button onClick={finalizeQuiz} className="w-full py-3 bg-purple-600 font-bold rounded-xl text-xs hover:bg-purple-700 transition">Finish & Unlock Recommendations 🔥</button>
               </div>
             )}
           </div>
@@ -346,8 +327,6 @@ export default function VibeMatchApp() {
 
         {step === 'dashboard' && (
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4 flex-1 bg-slate-900/50 border border-slate-800 rounded-3xl p-4">
-            
-            {/* Matches List */}
             <div className="md:col-span-5 bg-slate-900 rounded-2xl p-4 border border-slate-800 flex flex-col space-y-3">
               <div className="flex justify-between items-center">
                 <h2 className="text-xs font-bold text-slate-300">Vibe Feed Recommendations</h2>
@@ -359,79 +338,79 @@ export default function VibeMatchApp() {
 
               <div className="flex-1 overflow-y-auto space-y-2">
                 {matchedList.length > 0 ? (
-                  matchedList.map((m, idx) => (
-                    <div
-                      key={idx}
-                      onClick={() => setActiveChatMatch(m)}
-                      className={`p-3 rounded-xl border transition cursor-pointer flex justify-between items-center ${
-                        activeChatMatch?.student.entryNo === m.student.entryNo
-                          ? 'bg-purple-900/40 border-purple-500'
-                          : 'bg-slate-950 border-slate-800 hover:border-purple-800'
-                      }`}
-                    >
-                      <div>
-                        <h4 className="text-xs font-bold text-white">IIT Ropar Peer</h4>
-                        <p className="text-[10px] text-slate-400">{m.student.branch}</p>
+                  matchedList.map((m, idx) => {
+                    const pairKey = [currentUser?.entryNo || '', m.student.entryNo].sort().join('_');
+                    const currentRequests = revealRequests[pairKey] || [];
+                    const isRevealed = currentRequests.length >= 2;
+
+                    return (
+                      <div key={idx} onClick={() => setActiveChatMatch(m)} className={`p-3 rounded-xl border transition cursor-pointer flex justify-between items-center ${activeChatMatch?.student.entryNo === m.student.entryNo ? 'bg-purple-900/40 border-purple-500' : 'bg-slate-950 border-slate-800 hover:border-purple-800'}`}>
+                        <div>
+                          <h4 className="text-xs font-bold text-white">{isRevealed ? m.student.name : 'IIT Ropar Peer'}</h4>
+                          <p className="text-[10px] text-slate-400">{m.student.branch}</p>
+                        </div>
+                        <span className="text-xs bg-purple-500/20 text-purple-300 px-2 py-0.5 rounded-md font-bold">{m.matchPercentage}% Vibe</span>
                       </div>
-                      <span className="text-xs bg-purple-500/20 text-purple-300 px-2 py-0.5 rounded-md font-bold">
-                        {m.matchPercentage}% Vibe
-                      </span>
-                    </div>
-                  ))
+                    );
+                  })
                 ) : (
                   <div className="bg-gradient-to-b from-purple-950/40 to-slate-950 border border-purple-500/30 p-5 rounded-2xl text-center space-y-3 my-auto shadow-xl">
-                    <div className="w-12 h-12 rounded-full bg-purple-900/50 border border-purple-400/40 flex items-center justify-center text-2xl mx-auto animate-pulse">
-                      📡
-                    </div>
+                    <div className="w-12 h-12 rounded-full bg-purple-900/50 border border-purple-400/40 flex items-center justify-center text-2xl mx-auto animate-pulse">📡</div>
                     <div className="space-y-1.5">
                       <h4 className="text-xs font-bold text-purple-200">Your Vibe Match Hasn't Arrived Yet!</h4>
-                      <p className="text-[11px] text-slate-400 leading-relaxed">
-                        Your profile is active on the IIT Ropar live radar. As soon as a peer with a matching mentality completes the quiz, they will appear here instantly!
-                      </p>
+                      <p className="text-[11px] text-slate-400 leading-relaxed">Your profile is active on the IIT Ropar live radar. As soon as a peer with a matching mentality completes the quiz, they will appear here instantly!</p>
                     </div>
-                    <div className="p-2 bg-purple-950/60 border border-purple-800/40 rounded-xl text-[10px] text-purple-300 font-mono tracking-wide">
-                      ⚡ Status: Live Radar Searching Freshers...
-                    </div>
+                    <div className="p-2 bg-purple-950/60 border border-purple-800/40 rounded-xl text-[10px] text-purple-300 font-mono tracking-wide">⚡ Status: Live Radar Searching Freshers...</div>
                   </div>
                 )}
               </div>
             </div>
 
-            {/* Chat Box */}
             <div className="md:col-span-7 bg-slate-900 rounded-2xl p-4 border border-slate-800 flex flex-col">
               {activeChatMatch && currentUser ? (
-                <div className="flex-1 flex flex-col">
-                  <div className="border-b border-slate-800 pb-3 mb-3 flex justify-between items-center">
-                    <div>
-                      <h3 className="text-xs font-bold text-white">IIT Ropar Peer</h3>
-                      <p className="text-[10px] text-purple-300">{activeChatMatch.student.branch}</p>
-                    </div>
-                    <span className="text-xs text-purple-400 font-bold">{activeChatMatch.matchPercentage}% Vibe Match</span>
-                  </div>
+                (() => {
+                  const pairKey = [currentUser.entryNo, activeChatMatch.student.entryNo].sort().join('_');
+                  const currentRequests = revealRequests[pairKey] || [];
+                  const isRevealed = currentRequests.length >= 2;
+                  const canRequest = checkCanRequestReveal(activeChatMatch.student);
+                  const hasIRequested = currentRequests.includes(currentUser.entryNo);
 
-                  <div className="flex-1 overflow-y-auto space-y-2 p-2">
-                    {(chatMessages[[currentUser.entryNo, activeChatMatch.student.entryNo].sort().join('_')] || []).map((msg, idx) => (
-                      <div key={idx} className={`flex flex-col ${msg.sender === currentUser.entryNo ? 'items-end' : 'items-start'}`}>
-                        <div className={`p-2.5 rounded-xl text-xs ${msg.sender === currentUser.entryNo ? 'bg-purple-600 text-white' : 'bg-slate-950 text-slate-200 border border-slate-800'}`}>
-                          {msg.text}
+                  return (
+                    <div className="flex-1 flex flex-col">
+                      <div className="border-b border-slate-800 pb-3 mb-3 flex justify-between items-center">
+                        <div>
+                          <h3 className="text-xs font-bold text-white">{isRevealed ? `${activeChatMatch.student.name} (${activeChatMatch.student.entryNo})` : 'IIT Ropar Peer'}</h3>
+                          <p className="text-[10px] text-purple-300">{activeChatMatch.student.branch}</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {!isRevealed && (
+                            canRequest ? (
+                              <button onClick={handleRequestReveal} disabled={hasIRequested} className={`px-2.5 py-1 text-[10px] font-bold rounded-lg border transition ${hasIRequested ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 cursor-not-allowed' : 'bg-purple-600 hover:bg-purple-500 text-white border-purple-400'}`}>
+                                {hasIRequested ? 'Waiting Peer Accept...' : 'Request Profile Reveal 🔓'}
+                              </button>
+                            ) : (
+                              <span className="text-[10px] bg-slate-800 text-slate-400 px-2.5 py-1 rounded-lg border border-slate-700 flex items-center gap-1">⏳ Reveal Unlocks in 24h</span>
+                            )
+                          )}
+                          <span className="text-xs text-purple-400 font-bold">{activeChatMatch.matchPercentage}% Vibe Match</span>
                         </div>
                       </div>
-                    ))}
-                  </div>
 
-                  <form onSubmit={handleSend} className="pt-3 flex gap-2 border-t border-slate-800">
-                    <input
-                      type="text"
-                      value={inputMessage}
-                      onChange={(e) => setInputMessage(e.target.value)}
-                      placeholder="Type a message..."
-                      className="flex-1 p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs outline-none focus:border-purple-500"
-                    />
-                    <button type="submit" className="px-4 py-2.5 bg-purple-600 hover:bg-purple-700 font-bold text-xs rounded-xl transition">
-                      Send
-                    </button>
-                  </form>
-                </div>
+                      <div className="flex-1 overflow-y-auto space-y-2 p-2">
+                        {(chatMessages[pairKey] || []).map((msg, idx) => (
+                          <div key={idx} className={`flex flex-col ${msg.sender === currentUser.entryNo ? 'items-end' : 'items-start'}`}>
+                            <div className={`p-2.5 rounded-xl text-xs ${msg.sender === currentUser.entryNo ? 'bg-purple-600 text-white' : 'bg-slate-950 text-slate-200 border border-slate-800'}`}>{msg.text}</div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <form onSubmit={handleSend} className="pt-3 flex gap-2 border-t border-slate-800">
+                        <input type="text" value={inputMessage} onChange={(e) => setInputMessage(e.target.value)} placeholder="Type a message..." className="flex-1 p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs outline-none focus:border-purple-500" />
+                        <button type="submit" className="px-4 py-2.5 bg-purple-600 hover:bg-purple-700 font-bold text-xs rounded-xl transition">Send</button>
+                      </form>
+                    </div>
+                  );
+                })()
               ) : (
                 <div className="flex-1 flex flex-col items-center justify-center text-center p-6 space-y-2 text-slate-500">
                   <span className="text-3xl">⏳</span>
@@ -440,10 +419,9 @@ export default function VibeMatchApp() {
                 </div>
               )}
             </div>
-
           </div>
         )}
       </main>
-    </div> 
+    </div>
   );
 }
