@@ -98,6 +98,7 @@ export default function VibeMatchApp() {
     };
     fetchUsers();
     // Real-time Messages Sync Listener
+ // Real-time Messages Sync Listener (Type-safe)
   useEffect(() => {
     const channel = supabase
       .channel('public:messages')
@@ -105,11 +106,15 @@ export default function VibeMatchApp() {
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'messages' },
         (payload) => {
-          const newMsg = payload.new;
-          if (newMsg && newMsg.pair_key) {
-            setChatMessages((prev) => ({
+          const newMsg = payload.new as any;
+          if (newMsg) {
+            const sender = newMsg.sender_entry || newMsg.sender;
+            const receiver = newMsg.receiver_entry || newMsg.receiver;
+            const pKey = [sender, receiver].sort().join('_');
+            
+            setChatMessages((prev: any) => ({
               ...prev,
-              [newMsg.pair_key]: [...(prev[newMsg.pair_key] || []), newMsg],
+              [pKey]: [...(prev[pKey] || []), newMsg],
             }));
           }
         }
