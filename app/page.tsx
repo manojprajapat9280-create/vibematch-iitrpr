@@ -97,6 +97,29 @@ export default function VibeMatchApp() {
       }
     };
     fetchUsers();
+    // Real-time Messages Sync Listener
+  useEffect(() => {
+    const channel = supabase
+      .channel('public:messages')
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'messages' },
+        (payload) => {
+          const newMsg = payload.new;
+          if (newMsg && newMsg.pair_key) {
+            setChatMessages((prev) => ({
+              ...prev,
+              [newMsg.pair_key]: [...(prev[newMsg.pair_key] || []), newMsg],
+            }));
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, []);
 
     const current = localStorage.getItem('vibe_active_user');
     if (current) {
