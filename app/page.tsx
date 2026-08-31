@@ -78,7 +78,7 @@ export default function VibeMatchApp() {
     { text: '5. What aligns with your content and humor taste?', options: ['😂 Dark Humour & Dank Memes', '🍿 Movies, Anime & Pop Culture', '🎧 Indie Music & Creative Arts', '💡 Tech Podcasts & Business Stories'] },
   ];
 
- useEffect(() => {
+ 
     const fetchUsers = async () => {
       const { data, error } = await supabase.from('users').select('*');
       if (data && !error) {
@@ -147,16 +147,20 @@ export default function VibeMatchApp() {
       supabase.removeChannel(channel);
     };
   }, []);
-
-    const current = localStorage.getItem('vibe_active_user');
-    if (current) {
+useEffect(() => {
+  const current = localStorage.getItem('vibe_active_user');
+  if (current) {
+    try {
       const u = JSON.parse(current);
       setCurrentUser(u);
       if (u.quizAnswers || u.entryNo === '2026SECRET') {
         setStep('dashboard');
       }
+    } catch (e) {
+      console.error(e);
     }
-  }, []);
+  }
+}, []);
       
   const handleAuth = (e: React.FormEvent) => {
     e.preventDefault();
