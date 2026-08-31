@@ -107,38 +107,40 @@ export default function VibeMatchApp() {
       }
     }
   }, []);
-      if (u.quizAnswers || u.entryNo === '2026SECRET') {
-        setStep('dashboard');
-      }
-    }
-  }, []);
-
+      
   const handleAuth = (e: React.FormEvent) => {
     e.preventDefault();
     if (authMode === 'signup') {
-      const exists = registeredUsers.some((u) => u.entryNo.toLowerCase() === profile.entryNo.toLowerCase());
+      const exists = registeredUsers.some((u) => u.entryNo?.toLowerCase() === profile.entryNo?.toLowerCase());
       if (exists) {
         alert('Entry number already registered! Please Sign In.');
+        setAuthMode('signin');
         return;
       }
       const newUser: UserProfile = { ...profile, password, createdAt: new Date().toISOString() };
       setCurrentUser(newUser);
       setStep('quiz');
     } else {
-      const found = registeredUsers.find((u) => u.entryNo.toLowerCase() === profile.entryNo.toLowerCase());
+      const found = registeredUsers.find((u) => u.entryNo?.toLowerCase() === profile.entryNo?.toLowerCase());
       if (found) {
         setCurrentUser(found);
         localStorage.setItem('vibe_active_user', JSON.stringify(found));
         runMatching(found.quizAnswers || {}, registeredUsers, found.entryNo);
         setStep('dashboard');
       } else if (profile.entryNo === '2026SECRET') {
-        const secretAdmin: UserProfile = { name: 'IIT Ropar Peer', entryNo: '2026SECRET', branch: 'Computer Science & Engineering (CSE)', email: 'peer@iitrpr.ac.in' };
+      } else if (profile.entryNo === '2026SECRET') {
+        const secretAdmin: UserProfile = {
+          name: profile.name || 'Admin',
+          entryNo: '2026SECRET',
+          email: profile.email || 'admin@iitrpr.ac.in',
+          branch: profile.branch || 'Computer Science & Engineering',
+        };
         setCurrentUser(secretAdmin);
         localStorage.setItem('vibe_active_user', JSON.stringify(secretAdmin));
         runMatching({}, registeredUsers, '2026SECRET');
         setStep('dashboard');
       } else {
-        alert('Wrong Entry Number or Password!');
+        alert('User not found! Please check Entry Number or Sign Up.');
       }
     }
   };
