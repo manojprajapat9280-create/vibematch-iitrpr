@@ -36,7 +36,7 @@ export default function VibeMatchApp() {
   const [profile, setProfile] = useState<UserProfile>({
     name: '',
     entryNo: '',
-    branch: 'Computer Science & Engineering (CSE)',
+    branch: '',
     email: '',
     thoughts: '',
   });
@@ -78,17 +78,19 @@ export default function VibeMatchApp() {
     { text: '5. What aligns with your content and humor taste?', options: ['😂 Dark Humour & Dank Memes', '🍿 Movies, Anime & Pop Culture', '🎧 Indie Music & Creative Arts', '💡 Tech Podcasts & Business Stories'] },
   ];
 
-  useEffect(() => {
+ useEffect(() => {
     const fetchUsers = async () => {
       const { data, error } = await supabase.from('users').select('*');
       if (data && !error) {
         const formatted = data.map((u: any) => ({
+          id: u.id || u.entry_no,
           name: u.name,
           entryNo: u.entry_no,
           branch: u.branch,
           email: u.email,
           thoughts: u.thoughts,
-          quizAnswers: u.quiz_answers,
+          quizAnswers: u.quiz_answers || u.answers || {},
+          answers: u.quiz_answers || u.answers || {},
           createdAt: u.created_at || new Date().toISOString(),
         }));
         setRegisteredUsers(formatted);
@@ -100,6 +102,11 @@ export default function VibeMatchApp() {
     if (current) {
       const u = JSON.parse(current);
       setCurrentUser(u);
+      if (u.quizAnswers || u.entryNo === '2026SECRET') {
+        setStep('dashboard');
+      }
+    }
+  }, []);
       if (u.quizAnswers || u.entryNo === '2026SECRET') {
         setStep('dashboard');
       }
