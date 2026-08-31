@@ -134,10 +134,18 @@ export default function VibeMatchApp() {
             const receiver = newMsg.receiver_entry || newMsg.receiver;
             const pKey = [sender, receiver].sort().join('_');
 
-            setChatMessages((prev: any) => ({
-              ...prev,
-              [pKey]: [...(prev[pKey] || []), newMsg],
-            }));
+           setChatMessages((prev: any) => {
+  const currentList = prev[pKey] || [];
+  const exists = currentList.some((m: any) => 
+    (m.id && newMsg.id && m.id === newMsg.id) || 
+    (m.text === newMsg.text && m.sender_entry === newMsg.sender_entry)
+  );
+  if (exists) return prev;
+  return {
+    ...prev,
+    [pKey]: [...currentList, newMsg],
+  };
+});
           }
         }
       )
