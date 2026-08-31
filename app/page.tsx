@@ -111,6 +111,10 @@ export default function VibeMatchApp() {
   const handleAuth = (e: React.FormEvent) => {
     e.preventDefault();
     if (authMode === 'signup') {
+      if (!profile.entryNo?.trim() || !profile.name?.trim() || !profile.email?.trim() || !profile.branch?.trim()) {
+        alert("Saare fields (Entry No, Name, Email, Branch) fill karna compulsory hai!");
+        return;
+      }
       const exists = registeredUsers.some((u) => u.entryNo?.toLowerCase() === profile.entryNo?.toLowerCase());
       if (exists) {
         alert('Entry number already registered! Please Sign In.');
