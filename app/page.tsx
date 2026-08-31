@@ -218,18 +218,31 @@ export default function VibeMatchApp() {
     if (list.length > 0) setActiveChatMatch(list[0]);
     else setActiveChatMatch(null);
   };
-
-  const handleSend = (e: React.FormEvent) => {
+const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputMessage.trim() || !activeChatMatch || !currentUser) return;
 
     const chatKey = [currentUser.entryNo, activeChatMatch.student.entryNo].sort().join('_');
-    const msg: Message = {
+    const msg = {
       sender: currentUser.entryNo,
       text: inputMessage,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
 
+    // 1. Database me Message Insert
+    const { error } = await supabase.from('messages').insert([
+      {
+        sender_entry: currentUser.entryNo,
+        receiver_entry: activeChatMatch.student.entryNo,
+        text: inputMessage,
+      },
+    ]);
+
+    if (error) {
+      console.error("Supabase Error:", error.message);
+    }
+
+    // 2. Local State Update
     setChatMessages((prev) => ({
       ...prev,
       [chatKey]: [...(prev[chatKey] || []), msg],
