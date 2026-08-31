@@ -413,8 +413,12 @@ const handleSend = async (e: React.FormEvent) => {
                     <div className="flex-1 flex flex-col">
                       <div className="border-b border-slate-800 pb-3 mb-3 flex justify-between items-center">
                         <div>
-                          <h3 className="text-xs font-bold text-white">{isRevealed ? `${activeChatMatch.student.name} (${activeChatMatch.student.entryNo})` : 'IIT Ropar Peer'}</h3>
-                          <p className="text-[10px] text-purple-300">{activeChatMatch.student.branch}</p>
+                          <h3 className="text-xs font-bold text-white">
+  {isRevealed ? (activeChatMatch.student.name || 'IIT Ropar Peer') : 'IIT Ropar Peer'}
+</h3>
+{isRevealed && (
+  <p className="text-[10px] text-purple-300">{activeChatMatch.student.branch}</p>
+)}
                         </div>
                         <div className="flex items-center gap-2">
                           {!isRevealed && (
