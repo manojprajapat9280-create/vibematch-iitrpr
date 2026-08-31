@@ -115,6 +115,18 @@ export default function VibeMatchApp() {
         alert("Saare fields (Entry No, Name, Email, Branch) fill karna compulsory hai!");
         return;
       }
+      // Entry Number Format Check (e.g., 2024CSB1001)
+    const entryRegex = /^20\d{2}[A-Za-z]{3}\d{4}$/;
+    if (!entryRegex.test(profile.entryNo.trim())) {
+      alert("Invalid Entry Number format! Example: 2024CSB1001");
+      return;
+    }
+
+    // Official IIT Ropar Email Check
+    if (!profile.email.trim().toLowerCase().endsWith('@iitrpr.ac.in')) {
+      alert("Keval official IIT Ropar email (@iitrpr.ac.in) hi allowed hai!");
+      return;
+    }
       const exists = registeredUsers.some((u) => u.entryNo?.toLowerCase() === profile.entryNo?.toLowerCase());
       if (exists) {
         alert('Entry number already registered! Please Sign In.');
@@ -434,14 +446,32 @@ const handleSend = async (e: React.FormEvent) => {
                         </div>
                       </div>
 
-                      <div className="flex-1 overflow-y-auto space-y-2 p-2">
-                        {(chatMessages[pairKey] || []).map((msg, idx) => (
-                          <div key={idx} className={`flex flex-col ${msg.sender === currentUser.entryNo ? 'items-end' : 'items-start'}`}>
-                            <div className={`p-2.5 rounded-xl text-xs ${msg.sender === currentUser.entryNo ? 'bg-purple-600 text-white' : 'bg-slate-950 text-slate-200 border border-slate-800'}`}>{msg.text}</div>
-                          </div>
-                        ))}
-                      </div>
-
+                     <div className="flex-1 overflow-y-auto space-y-2 p-2">
+          {(chatMessages[pairKey] || []).map((msg, idx) => (
+            <div key={idx} className={`flex flex-col ${msg.sender === currentUser.entryNo ? 'items-end' : 'items-start'}`}>
+              <div className={`p-2.5 rounded-xl text-xs ${msg.sender === currentUser.entryNo ? 'bg-purple-600 text-white' : 'bg-slate-950 text-slate-200'}`}>
+                <p>{msg.text}</p>
+                <span className="text-[9px] opacity-60 block text-right mt-0.5">
+                  {new Date((msg as any).created_at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                
+</span>
+                {/* Quick Emoji Bar */}
+                <div className="flex gap-1.5 mt-1 pt-1 border-t border-purple-400/20 opacity-80 hover:opacity-100 transition">
+                  {['🔥', '💀', '☕', '❤️'].map((emoji) => (
+                    <button 
+                      key={emoji}
+                      type="button"
+                      onClick={() => setInputMessage(emoji)}
+                      className="text-[10px] hover:scale-125 transition"
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
                       <form onSubmit={handleSend} className="pt-3 flex gap-2 border-t border-slate-800">
                         <input type="text" value={inputMessage} onChange={(e) => setInputMessage(e.target.value)} placeholder="Type a message..." className="flex-1 p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs outline-none focus:border-purple-500" />
                         <button type="submit" className="px-4 py-2.5 bg-purple-600 hover:bg-purple-700 font-bold text-xs rounded-xl transition">Send</button>
