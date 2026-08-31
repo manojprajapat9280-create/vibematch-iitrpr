@@ -357,8 +357,8 @@ export default function VibeMatchApp() {
                     return (
                       <div key={idx} onClick={() => setActiveChatMatch(m)} className={`p-3 rounded-xl border transition cursor-pointer flex justify-between items-center ${activeChatMatch?.student.entryNo === m.student.entryNo ? 'bg-purple-900/40 border-purple-500' : 'bg-slate-950 border-slate-800 hover:border-purple-800'}`}>
                         <div>
-                          <h4 className="text-xs font-bold text-white">{isRevealed ? m.student.name : 'IIT Ropar Peer'}</h4>
-                          <p className="text-[10px] text-slate-400">{m.student.branch}</p>
+                      <h4 className="text-xs font-bold text-white">{isRevealed ? (m.student.name || 'IIT Ropar Peer') : 'IIT Ropar Peer'}</h4>
+<p className="text-[10px] text-slate-400">{isRevealed ? m.student.branch : ''}</p>
                         </div>
                         <span className="text-xs bg-purple-500/20 text-purple-300 px-2 py-0.5 rounded-md font-bold">{m.matchPercentage}% Vibe</span>
                       </div>
