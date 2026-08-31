@@ -99,6 +99,28 @@ export default function VibeMatchApp() {
     fetchUsers();
     // Real-time Messages Sync Listener
  // Real-time Messages Sync Listener (Type-safe)
+ useEffect(() => {
+    const fetchUsers = async () => {
+      const { data, error } = await supabase.from('users').select('*');
+      if (data && !error) {
+        const formatted = data.map((u: any) => ({
+          id: u.id || u.entry_no,
+          name: u.name,
+          entryNo: u.entry_no,
+          branch: u.branch,
+          email: u.email,
+          thoughts: u.thoughts,
+          quizAnswers: u.quiz_answers || u.answers || {},
+          answers: u.quiz_answers || u.answers || {},
+          createdAt: u.created_at || new Date().toISOString(),
+        }));
+        setRegisteredUsers(formatted);
+      }
+    };
+    fetchUsers();
+  }, []);
+
+  // Real-time Messages Sync Listener (Type-safe)
   useEffect(() => {
     const channel = supabase
       .channel('public:messages')
@@ -111,7 +133,7 @@ export default function VibeMatchApp() {
             const sender = newMsg.sender_entry || newMsg.sender;
             const receiver = newMsg.receiver_entry || newMsg.receiver;
             const pKey = [sender, receiver].sort().join('_');
-            
+
             setChatMessages((prev: any) => ({
               ...prev,
               [pKey]: [...(prev[pKey] || []), newMsg],
