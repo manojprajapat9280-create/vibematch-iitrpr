@@ -22,9 +22,13 @@ interface ChatMatch {
 }
 
 interface Message {
-  sender: string;
+  id?: string;
+  sender_entry?: string;
+  receiver_entry?: string;
+  sender?: string;
   text: string;
-  timestamp: string;
+  created_at?: string;
+  timestamp?: string;
 }
 
 export default function VibeMatchApp() {
@@ -78,28 +82,8 @@ export default function VibeMatchApp() {
     { text: '5. What aligns with your content and humor taste?', options: ['😂 Dark Humour & Dank Memes', '🍿 Movies, Anime & Pop Culture', '🎧 Indie Music & Creative Arts', '💡 Tech Podcasts & Business Stories'] },
   ];
 
- 
-    const fetchUsers = async () => {
-      const { data, error } = await supabase.from('users').select('*');
-      if (data && !error) {
-        const formatted = data.map((u: any) => ({
-          id: u.id || u.entry_no,
-          name: u.name,
-          entryNo: u.entry_no,
-          branch: u.branch,
-          email: u.email,
-          thoughts: u.thoughts,
-          quizAnswers: u.quiz_answers || u.answers || {},
-          answers: u.quiz_answers || u.answers || {},
-          createdAt: u.created_at || new Date().toISOString(),
-        }));
-        setRegisteredUsers(formatted);
-      }
-    };
-    fetchUsers();
-    // Real-time Messages Sync Listener
- // Real-time Messages Sync Listener (Type-safe)
- useEffect(() => {
+  // 1. Fetch Registered Users
+  useEffect(() => {
     const fetchUsers = async () => {
       const { data, error } = await supabase.from('users').select('*');
       if (data && !error) {
@@ -120,32 +104,42 @@ export default function VibeMatchApp() {
     fetchUsers();
   }, []);
 
-  // Real-time Messages Sync Listener (Type-safe)
+  // 2. Fetch Chat History & Real-Time Sync
   useEffect(() => {
+    if (!activeChatMatch || !currentUser) return;
+
+    const targetEntryNo = activeChatMatch.student.entryNo;
+    if (!targetEntryNo) return;
+
+    const pKey = [currentUser.entryNo, targetEntryNo].sort().join('_');
+
+    const fetchChatHistory = async () => {
+      const { data, error } = await supabase
+        .from('messages')
+        .select('*')
+        .or(`and(sender_entry.eq.${currentUser.entryNo},receiver_entry.eq.${targetEntryNo}),and(sender_entry.eq.${targetEntryNo},receiver_entry.eq.${currentUser.entryNo})`)
+        .order('created_at', { ascending: true });
+
+      if (!error && data) {
+        setChatMessages((prev: any) => ({ ...prev, [pKey]: data }));
+      }
+    };
+
+    fetchChatHistory();
+
     const channel = supabase
-      .channel('public:messages')
+      .channel(`chat_${pKey}`)
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'messages' },
         (payload) => {
           const newMsg = payload.new as any;
           if (newMsg) {
-            const sender = newMsg.sender_entry || newMsg.sender;
-            const receiver = newMsg.receiver_entry || newMsg.receiver;
-            const pKey = [sender, receiver].sort().join('_');
-
-           setChatMessages((prev: any) => {
-  const currentList = prev[pKey] || [];
-  const exists = currentList.some((m: any) => 
-    (m.id && newMsg.id && m.id === newMsg.id) || 
-    (m.text === newMsg.text && m.sender_entry === newMsg.sender_entry)
-  );
-  if (exists) return prev;
-  return {
-    ...prev,
-    [pKey]: [...currentList, newMsg],
-  };
-});
+            setChatMessages((prev: any) => {
+              const currentList = prev[pKey] || [];
+              if (currentList.some((m: any) => m.id === newMsg.id)) return prev;
+              return { ...prev, [pKey]: [...currentList, newMsg] };
+            });
           }
         }
       )
@@ -154,22 +148,24 @@ export default function VibeMatchApp() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, []);
-useEffect(() => {
-  const current = localStorage.getItem('vibe_active_user');
-  if (current) {
-    try {
-      const u = JSON.parse(current);
-      setCurrentUser(u);
-      if (u.quizAnswers || u.entryNo === '2026SECRET') {
-        setStep('dashboard');
+  }, [activeChatMatch, currentUser]);
+
+  // 3. Auto Login Check
+  useEffect(() => {
+    const current = localStorage.getItem('vibe_active_user');
+    if (current) {
+      try {
+        const u = JSON.parse(current);
+        setCurrentUser(u);
+        if (u.quizAnswers || u.entryNo === '2026SECRET') {
+          setStep('dashboard');
+        }
+      } catch (e) {
+        console.error(e);
       }
-    } catch (e) {
-      console.error(e);
     }
-  }
-}, []);
-      
+  }, []);
+
   const handleAuth = (e: React.FormEvent) => {
     e.preventDefault();
     if (authMode === 'signup') {
@@ -177,18 +173,18 @@ useEffect(() => {
         alert("Saare fields (Entry No, Name, Email, Branch) fill karna compulsory hai!");
         return;
       }
-      // Entry Number Format Check (e.g., 2024CSB1001)
-    const entryRegex = /^20\d{2}[A-Za-z]{3}\d{4}$/;
-    if (!entryRegex.test(profile.entryNo.trim())) {
-      alert("Invalid Entry Number format! Example: 2024CSB1001");
-      return;
-    }
 
-    // Official IIT Ropar Email Check
-    if (!profile.email.trim().toLowerCase().endsWith('@iitrpr.ac.in')) {
-      alert("Keval official IIT Ropar email (@iitrpr.ac.in) hi allowed hai!");
-      return;
-    }
+      const entryRegex = /^20\d{2}[A-Za-z]{3}\d{4}$/;
+      if (!entryRegex.test(profile.entryNo.trim())) {
+        alert("Invalid Entry Number format! Example: 2024CSB1001");
+        return;
+      }
+
+      if (!profile.email.trim().toLowerCase().endsWith('@iitrpr.ac.in')) {
+        alert("Keval official IIT Ropar email (@iitrpr.ac.in) hi allowed hai!");
+        return;
+      }
+
       const exists = registeredUsers.some((u) => u.entryNo?.toLowerCase() === profile.entryNo?.toLowerCase());
       if (exists) {
         alert('Entry number already registered! Please Sign In.');
@@ -205,7 +201,6 @@ useEffect(() => {
         localStorage.setItem('vibe_active_user', JSON.stringify(found));
         runMatching(found.quizAnswers || {}, registeredUsers, found.entryNo);
         setStep('dashboard');
-      } else if (profile.entryNo === '2026SECRET') {
       } else if (profile.entryNo === '2026SECRET') {
         const secretAdmin: UserProfile = {
           name: profile.name || 'Admin',
@@ -292,18 +287,11 @@ useEffect(() => {
     if (list.length > 0) setActiveChatMatch(list[0]);
     else setActiveChatMatch(null);
   };
-const handleSend = async (e: React.FormEvent) => {
+
+  const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputMessage.trim() || !activeChatMatch || !currentUser) return;
 
-    const chatKey = [currentUser.entryNo, activeChatMatch.student.entryNo].sort().join('_');
-    const msg = {
-      sender: currentUser.entryNo,
-      text: inputMessage,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
-
-    // 1. Database me Message Insert
     const { error } = await supabase.from('messages').insert([
       {
         sender_entry: currentUser.entryNo,
@@ -314,17 +302,11 @@ const handleSend = async (e: React.FormEvent) => {
 
     if (error) {
       console.error("Supabase Error:", error.message);
+    } else {
+      setInputMessage('');
     }
-
-    // 2. Local State Update
-    setChatMessages((prev) => ({
-      ...prev,
-      [chatKey]: [...(prev[chatKey] || []), msg],
-    }));
-    setInputMessage('');
   };
 
-  // 24 Hour Check Function
   const checkCanRequestReveal = (otherUser: UserProfile) => {
     if (!otherUser.createdAt) return false;
     const matchTime = new Date(otherUser.createdAt).getTime();
@@ -446,19 +428,19 @@ const handleSend = async (e: React.FormEvent) => {
                     const isRevealed = currentRequests.length >= 2;
 
                     return (
-                      <div key={idx} onClick={() => setActiveChatMatch(m)} className="p-3 rounded-xl border transition cursor-pointer">
-                    <div>
-                      <h4 className="text-xs font-bold text-white">
-                        {isRevealed ? (m.student.name || 'IIT Ropar Peer') : 'IIT Ropar Peer'}
-                      </h4>
-                      <p className="text-[10px] text-slate-400">
-                        {isRevealed ? m.student.branch : ''}
-                      </p>
-                    </div>
-                    <span className="text-xs bg-purple-500/20 text-purple-300 px-2 py-0.5 rounded-md font-bold">
-                      {m.matchPercentage}%
-                    </span>
-                  </div>
+                      <div key={idx} onClick={() => setActiveChatMatch(m)} className="p-3 rounded-xl border border-slate-800 hover:border-purple-500/50 bg-slate-950 transition cursor-pointer flex justify-between items-center">
+                        <div>
+                          <h4 className="text-xs font-bold text-white">
+                            {isRevealed ? (m.student.name || 'IIT Ropar Peer') : 'IIT Ropar Peer'}
+                          </h4>
+                          <p className="text-[10px] text-slate-400">
+                            {isRevealed ? m.student.branch : 'Anonymous Match'}
+                          </p>
+                        </div>
+                        <span className="text-xs bg-purple-500/20 text-purple-300 px-2 py-0.5 rounded-md font-bold">
+                          {m.matchPercentage}%
+                        </span>
+                      </div>
                     );
                   })
                 ) : (
@@ -488,11 +470,11 @@ const handleSend = async (e: React.FormEvent) => {
                       <div className="border-b border-slate-800 pb-3 mb-3 flex justify-between items-center">
                         <div>
                           <h3 className="text-xs font-bold text-white">
-  {isRevealed ? (activeChatMatch.student.name || 'IIT Ropar Peer') : 'IIT Ropar Peer'}
-</h3>
-{isRevealed && (
-  <p className="text-[10px] text-purple-300">{activeChatMatch.student.branch}</p>
-)}
+                            {isRevealed ? (activeChatMatch.student.name || 'IIT Ropar Peer') : 'IIT Ropar Peer'}
+                          </h3>
+                          {isRevealed && (
+                            <p className="text-[10px] text-purple-300">{activeChatMatch.student.branch}</p>
+                          )}
                         </div>
                         <div className="flex items-center gap-2">
                           {!isRevealed && (
@@ -508,32 +490,34 @@ const handleSend = async (e: React.FormEvent) => {
                         </div>
                       </div>
 
-                     <div className="flex-1 overflow-y-auto space-y-2 p-2">
-          {(chatMessages[pairKey] || []).map((msg, idx) => (
-            <div key={idx} className={`flex flex-col ${msg.sender === currentUser.entryNo ? 'items-end' : 'items-start'}`}>
-              <div className={`p-2.5 rounded-xl text-xs ${msg.sender === currentUser.entryNo ? 'bg-purple-600 text-white' : 'bg-slate-950 text-slate-200'}`}>
-                <p>{msg.text}</p>
-                <span className="text-[9px] opacity-60 block text-right mt-0.5">
-                  {new Date((msg as any).created_at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                
-</span>
-                {/* Quick Emoji Bar */}
-                <div className="flex gap-1.5 mt-1 pt-1 border-t border-purple-400/20 opacity-80 hover:opacity-100 transition">
-                  {['🔥', '💀', '☕', '❤️'].map((emoji) => (
-                    <button 
-                      key={emoji}
-                      type="button"
-                      onClick={() => setInputMessage(emoji)}
-                      className="text-[10px] hover:scale-125 transition"
-                    >
-                      {emoji}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
+                      <div className="flex-1 overflow-y-auto space-y-2 p-2">
+                        {(chatMessages[pairKey] || []).map((msg, idx) => {
+                          const isMe = (msg.sender_entry || msg.sender) === currentUser.entryNo;
+                          return (
+                            <div key={idx} className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
+                              <div className={`p-2.5 rounded-xl text-xs max-w-[80%] ${isMe ? 'bg-purple-600 text-white' : 'bg-slate-950 text-slate-200'}`}>
+                                <p>{msg.text}</p>
+                                <span className="text-[9px] opacity-60 block text-right mt-0.5">
+                                  {new Date(msg.created_at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </span>
+                                <div className="flex gap-1.5 mt-1 pt-1 border-t border-purple-400/20 opacity-80 hover:opacity-100 transition">
+                                  {['🔥', '💀', '☕', '❤️'].map((emoji) => (
+                                    <button 
+                                      key={emoji}
+                                      type="button"
+                                      onClick={() => setInputMessage(emoji)}
+                                      className="text-[10px] hover:scale-125 transition"
+                                    >
+                                      {emoji}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
                       <form onSubmit={handleSend} className="pt-3 flex gap-2 border-t border-slate-800">
                         <input type="text" value={inputMessage} onChange={(e) => setInputMessage(e.target.value)} placeholder="Type a message..." className="flex-1 p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs outline-none focus:border-purple-500" />
                         <button type="submit" className="px-4 py-2.5 bg-purple-600 hover:bg-purple-700 font-bold text-xs rounded-xl transition">Send</button>
