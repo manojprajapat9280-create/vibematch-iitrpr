@@ -288,22 +288,41 @@ export default function VibeMatchApp() {
     else setActiveChatMatch(null);
   };
 
-  const handleSend = async (e: React.FormEvent) => {
+ const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputMessage.trim() || !activeChatMatch || !currentUser) return;
 
+    const targetEntryNo = activeChatMatch.student.entryNo;
+    const chatKey = [currentUser.entryNo, targetEntryNo].sort().join('_');
+    const msgText = inputMessage.trim();
+    setInputMessage('');
+
+    // Instant UI update
+    const tempMsg: Message = {
+      id: Date.now().toString(),
+      sender_entry: currentUser.entryNo,
+      receiver_entry: targetEntryNo,
+      text: msgText,
+      created_at: new Date().toISOString(),
+    };
+
+    setChatMessages((prev) => ({
+      ...prev,
+      [chatKey]: [...(prev[chatKey] || []), tempMsg],
+    }));
+
+    // Database Insert
     const { error } = await supabase.from('messages').insert([
       {
         sender_entry: currentUser.entryNo,
-        receiver_entry: activeChatMatch.student.entryNo,
-        text: inputMessage,
+        receiver_entry: targetEntryNo,
+        text: msgText,
       },
     ]);
 
     if (error) {
-      console.error("Supabase Error:", error.message);
-    } else {
-      setInputMessage('');
+      console.error("Message save error:", error.message);
+      alert("Failed to send message: " + error.message);
     }
   };
 
